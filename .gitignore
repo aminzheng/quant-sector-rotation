@@ -20,5 +20,9 @@ Thumbs.db
 # Jupyter
 .ipynb_checkpoints/
 
-# Claude
+# Claude (local only)
 .claude/plans/
+.claude/settings.local.json
+
+# Symlinks (setup locally)
+data
