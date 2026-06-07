@@ -89,7 +89,7 @@ def run_backtest(
     close = {name: daily_data[name]['close'] for name in daily_data
              if name in daily_data and 'close' in daily_data[name].columns}
 
-    positions: Dict[str, float] = {}   # name -> entry_price
+    positions: Dict[str, float] = {}   # name -> entry_price (当前持仓)
     equity = float(cfg.initial_capital)
     equity_curve = {}
     daily_rets = {}
@@ -103,7 +103,22 @@ def run_backtest(
             daily_rets[date] = 0.0
             continue
 
-        # ---- 出场检查 (先出场, 释放后不参与当日收益) ----
+        # ---- 日收益 (基于上一个交易日结束时的持仓) ----
+        # 注意：必须在出场/入场之前计算，因为今天的买卖发生在收盘价，
+        # 新买入的品种不应该赚今天的收益，卖出的品种应该赚今天的收益
+        daily_ret = 0.0
+        if positions:
+            rets = []
+            for name in positions:
+                if prev_date in close[name].index and date in close[name].index:
+                    p_prev = close[name].loc[prev_date]
+                    p_curr = close[name].loc[date]
+                    if p_prev > 0 and not np.isnan(p_prev) and not np.isnan(p_curr):
+                        rets.append(p_curr / p_prev - 1)
+            if rets:
+                daily_ret = float(np.mean(rets))
+
+        # ---- 出场检查 (基于今天收盘价) ----
         to_sell = []
         for name, entry_px in list(positions.items()):
             if name not in signals:
@@ -127,7 +142,7 @@ def run_backtest(
         for name in to_sell:
             del positions[name]
 
-        # ---- 入场检查 ----
+        # ---- 入场检查 (基于今天收盘价，明天开始生效) ----
         for name in tradable_names:
             if name in positions:
                 continue
@@ -142,19 +157,6 @@ def run_backtest(
                     positions[name] = curr_px
                     trades.append(Trade(date=date, symbol=name, action="BUY",
                                          price=curr_px))
-
-        # ---- 日收益 (基于出场后的持仓) ----
-        daily_ret = 0.0
-        if positions:
-            rets = []
-            for name in positions:
-                if prev_date in close[name].index and date in close[name].index:
-                    p_prev = close[name].loc[prev_date]
-                    p_curr = close[name].loc[date]
-                    if p_prev > 0 and not np.isnan(p_prev) and not np.isnan(p_curr):
-                        rets.append(p_curr / p_prev - 1)
-            if rets:
-                daily_ret = float(np.mean(rets))
 
         equity *= (1 + daily_ret)
         equity_curve[date] = equity
